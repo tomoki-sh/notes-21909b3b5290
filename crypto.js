@@ -46,6 +46,12 @@
 
   /* 合言葉の正規化：IME や自動大文字化で別の鍵にならないように揃える */
   function normalizePass(pass) { return String(pass == null ? "" : pass).normalize("NFKC").trim(); }
+  /* ID とパスワードの入口（index.html の #gate-form に data-gate="account"）：「ID:パスワード」を合言葉として扱う。
+     ID は小文字にそろえる（同期のログインと同じ）。ID に : は使えないので、組み合わせは一意に決まる。
+     tools/pack_site.js が ID の控えの全員ぶん K を包む（wraps[] が人数ぶん。ソルトは共通） */
+  function accountPass(id, password) {
+    return `${String(id == null ? "" : id).normalize("NFKC").trim().toLowerCase()}:${String(password == null ? "" : password)}`;
+  }
 
   async function deriveKEK(pass, salt, iterations) {
     const base = await subtle.importKey("raw", enc.encode(normalizePass(pass)), "PBKDF2", false, ["deriveKey"]);
@@ -122,6 +128,6 @@
     return null;   // 合言葉が違う
   }
 
-  return { MAGIC, VERSION, HEADER, b64uEnc, b64uDec, hex, normalizePass, deriveKEK, deriveSubkeys,
+  return { MAGIC, VERSION, HEADER, b64uEnc, b64uDec, hex, normalizePass, accountPass, deriveKEK, deriveSubkeys,
     blobName, blobIv, contentTag, seal, open, parseHeader, wrapKey, unwrapK, sha256 };
 });

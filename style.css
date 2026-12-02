@@ -70,8 +70,9 @@ a { color: var(--ai); }
 
 /* ===== ヒーロー ===== */
 .hero {
-  /* ★写真を敷かない。CSS の url() は復号できないので、ここに現地の写真を置くと
-     解錠前に旅行先が分かってしまう（暗号化スキーム §5-2）。意匠だけで組む。 */
+  /* ★CSS に写真を書かない。CSS の url() は復号できないので、ここに現地の写真を置くと
+     解錠前に旅行先が分かってしまう（暗号化スキーム §5-2）。写真はログイン後に app.js が
+     復号して --bg-photo に入れ、下の body.has-bg-photo の規則で重ねる。ここは意匠だけで組む。 */
   background:
     radial-gradient(120% 90% at 50% 0%, rgba(62,96,152,.5) 0%, rgba(22,41,77,0) 60%),
     linear-gradient(165deg, #16294d 0%, #0f1d38 52%, #2a2118 100%);
@@ -1206,11 +1207,11 @@ body.locked > *:not(#gate) { display: none !important; }
 #gate-form[hidden] { display: none; }
 /* パスワード管理アプリ向けの隠し入力。目には見せない */
 .gate-user { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-#gate-pass {
+#gate-id, #gate-pass {
   font: inherit; font-size: 1rem; padding: .7rem .8rem; border-radius: 9px;
   border: 1px solid rgba(246,241,230,.35); background: rgba(255,255,255,.08); color: inherit;
 }
-#gate-pass::placeholder { color: rgba(246,241,230,.5); }
+#gate-id::placeholder, #gate-pass::placeholder { color: rgba(246,241,230,.5); }
 .gate-remember { font-size: .82rem; display: flex; align-items: center; gap: .4rem; justify-content: center; opacity: .9; }
 #gate-submit {
   font: inherit; font-weight: 700; padding: .7rem; border-radius: 9px; border: none;
@@ -1323,4 +1324,29 @@ img[data-enc]:not([src]) { background: rgba(0,0,0,.06); min-height: 2rem; }
   body.print-planner .plan-card, body.print-planner .pl-check-item { box-shadow: none; break-inside: avoid; }
   body.print-planner .tl-maps, body.print-planner .tl-ticket { display: none; }
   body.print-planner a { color: inherit; text-decoration: none; }
+}
+
+/* ===== 背景の写真（ログイン後だけ） =====
+   app.js の applyBackgroundPhoto() が、暗号化した写真を復号して --bg-photo に入れ、body に has-bg-photo を付ける。
+   ★ここに url() で写真を書かない（解錠前に旅行先が分かる。スキーム §5-2）。
+   写真は生成りの紗を重ねて透かし、文字とカードを読みやすく保つ。上の見出しは濃紺を重ねて夕景をのぞかせる */
+body.has-bg-photo::before {
+  content: "";
+  position: fixed; inset: 0; z-index: -1;
+  background:
+    linear-gradient(180deg, rgba(243,241,236,.56) 0%, rgba(243,241,236,.72) 38%, rgba(243,241,236,.84) 100%),
+    var(--bg-photo) var(--bg-photo-position, center) / cover no-repeat;
+  /* 少しぼかして「景色の気配」にとどめ、小さな灰色の文字も読めるようにする。ぼかしの縁が透けないよう少し広げる */
+  filter: blur(2px) saturate(1.05);
+  transform: scale(1.04);
+  pointer-events: none;
+}
+body.has-bg-photo .hero {
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(62,96,152,.42) 0%, rgba(22,41,77,0) 60%),
+    linear-gradient(165deg, rgba(22,41,77,.84) 0%, rgba(15,29,56,.74) 52%, rgba(42,33,24,.62) 100%),
+    var(--bg-photo) var(--bg-photo-position, center) / cover no-repeat;
+}
+@media print {
+  body.has-bg-photo::before { display: none; }
 }

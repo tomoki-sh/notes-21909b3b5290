@@ -19,26 +19,26 @@
        「新しい index.html ＋ 古い app.js」の組み合わせが起き、
        タブは増えているのに中身が空、という状態になる。
        ★公開準備コマンドが全ローカルJS/CSSの内容から自動更新する。手で数字を変更しない。 -->
-  <link rel="stylesheet" href="style.css?v=05580ac32afc">
+  <link rel="stylesheet" href="style.css?v=f549b89647c2">
 </head>
 <body class="locked">
-  <!-- 合言葉の扉。ここから下の中身は enc/ の暗号文で、解錠するまで復号されない -->
+  <!-- 入口。ここから下の中身は enc/ の暗号文で、ログインするまで復号されない。
+       data-gate="account"＝ID とパスワード（「ID:パスワード」で鍵を開き、同じ ID で同期にもログインする）。無ければ合言葉の入口 -->
   <div id="gate">
     <div class="gate-box">
       <img class="gate-emblem" src="images/emblem.svg" alt="" width="64" height="74">
-      <h1 class="gate-title">合言葉を入れてください</h1>
-      <p class="gate-lead">この記録は、合言葉を知っている人だけが開けます。</p>
-      <form id="gate-form" hidden="" autocomplete="on">
-        <!-- パスワード管理アプリに拾わせるための隠し入力（§5-4） -->
-        <input class="gate-user" type="text" name="username" autocomplete="username" value="shared" tabindex="-1" aria-hidden="true">
-        <input id="gate-pass" type="password" name="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="合言葉" aria-label="合言葉" required="">
+      <h1 class="gate-title">ログイン</h1>
+      <p class="gate-lead">この記録は、ID とパスワードを持っている人だけが開けます。</p>
+      <form id="gate-form" data-gate="account" hidden="" autocomplete="on">
+        <input id="gate-id" type="text" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="32" placeholder="ID" aria-label="ID" required="">
+        <input id="gate-pass" type="password" name="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="パスワード" aria-label="パスワード" required="">
         <label class="gate-remember"><input id="gate-remember" type="checkbox" checked=""> この端末で覚える</label>
-        <button id="gate-submit" type="submit">開く</button>
+        <button id="gate-submit" type="submit">ログイン</button>
       </form>
       <p id="gate-msg" class="gate-msg" role="status" aria-live="polite"></p>
       <p class="gate-foot">
-        覚えた端末は次回から合言葉なしで開きます（鍵は取り出せない形でこの端末にだけ保存され、合言葉そのものは保存しません）。
-        しばらく開かないと端末側で消えることがあり、その場合は再入力が必要です。
+        覚えた端末は次回からログインなしで開きます（鍵は取り出せない形でこの端末にだけ保存され、パスワードそのものは保存しません）。
+        しばらく開かないと端末側で消えることがあり、その場合はもう一度ログインします。
         <button type="button" id="forget-device" class="gate-forget">この端末の記憶を消す</button>
       </p>
     </div>
@@ -265,9 +265,9 @@
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js" defer=""></script>
   <!-- 同期モード：読み取り専用を外す（app.js より前。記録モードに戻すときに消す。追補N-4b） -->
   <script>window.ITINERARY_READ_ONLY = false;</script>
-  <script src="crypto.js?v=05580ac32afc" defer=""></script>
-  <script src="planner.js?v=05580ac32afc" defer=""></script>
-  <script src="app.js?v=05580ac32afc" defer=""></script>
+  <script src="crypto.js?v=f549b89647c2" defer=""></script>
+  <script src="planner.js?v=f549b89647c2" defer=""></script>
+  <script src="app.js?v=f549b89647c2" defer=""></script>
 
   <!-- 同期モード：Firebase（ログインした人だけが共有データを読み書きする）で同行者と共有する。旅行が終わって記録モードにするときは、
        この module と上の「読み取り専用を外す」1行を消す（追補N-4b）。

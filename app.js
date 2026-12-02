@@ -3964,6 +3964,8 @@ const SYNC_ACCESS_KEY = "45ca-trip-edit-user";
    "password"＝ID とパスワード、"google"＝Google アカウント。案内の文言だけをここで切り替える */
 function loginMethod() { return window.FB?.loginMethod === "google" ? "google" : "password"; }
 function loginNoun() { return loginMethod() === "google" ? "アカウント" : "ID"; }
+/* ID に使える文字（入口・同期のログイン・tools/firebase_site.py で同じ。tools/test_rules.js が突き合わせる） */
+const LOGIN_ID = /^[a-z0-9][a-z0-9._-]{0,31}$/;
 function signInMessage() {
   return loginMethod() === "google"
     ? "編集するには初回だけGoogleでログインしてください。次回からはこのブラウザでログインが維持されます。"
@@ -4227,7 +4229,7 @@ function setupAuthForm() {
     const idInput = $("#auth-id"), passwordInput = $("#auth-password"), submit = $("#auth-submit");
     const id = idInput.value.trim().toLowerCase(), password = passwordInput.value;
     idInput.value = id;
-    if (!/^[a-z0-9][a-z0-9._-]{0,31}$/.test(id)) { showAuthError("IDは半角の英字と数字で入力してください。"); idInput.focus(); return; }
+    if (!LOGIN_ID.test(id)) { showAuthError("IDは半角の英字と数字で入力してください。"); idInput.focus(); return; }
     if (!password) { showAuthError("パスワードを入力してください。"); passwordInput.focus(); return; }
     if (typeof window.FB?.signIn !== "function") { showAuthError("共有に接続できません。通信状態を確認してください。"); return; }
     submit.disabled = true; showAuthError("");
@@ -4638,7 +4640,7 @@ async function openContent(k) {
 
 let passBusy = false;
 let failCount = 0;
-async function unlockWithPass(pass, remember) {
+async function unlockWithPass(pass, remember, wrongText) {
   if (passBusy || !keysJson) return false;
   passBusy = true;
   gateMessage("鍵を作っています…");
@@ -4648,7 +4650,7 @@ async function unlockWithPass(pass, remember) {
       // 失敗のたびに待ち時間を伸ばす。★気休めであり、強度は合言葉の長さで決まる（§1-3・§5-4）
       failCount++;
       const wait = Math.min(30000, 500 * Math.pow(2, failCount - 1));
-      gateMessage("合言葉が違います", "error");
+      gateMessage(wrongText || "合言葉が違います", "error");
       await new Promise(r => setTimeout(r, wait));
       return false;
     }
@@ -4663,6 +4665,58 @@ async function unlockWithPass(pass, remember) {
     gateMessage("開けませんでした。通信状態を確認して、もう一度お試しください。", "error");
     return false;
   } finally { passBusy = false; }
+}
+
+/* ID とパスワードの入口（#gate-form の data-gate="account"）。「ID:パスワード」で鍵を開き（crypto.js の accountPass）、
+   開けたら同じ ID とパスワードで同期（Firebase）にもログインする。パスワードは保存しない */
+async function unlockWithAccount(id, password, remember) {
+  const norm = String(id == null ? "" : id).normalize("NFKC").trim().toLowerCase();
+  if (!LOGIN_ID.test(norm)) { gateMessage("IDは半角の英字と数字で入力してください。", "error"); return false; }
+  if (!password) { gateMessage("パスワードを入力してください。", "error"); return false; }
+  const ok = await unlockWithPass(GC.accountPass(norm, password), remember, "IDかパスワードが違います");
+  if (ok) signInSyncAfterGate(norm, password);
+  return ok;
+}
+/* 入口でログインしたら、同じ ID とパスワードで同期にもログインする（2回入力させない）。
+   Firebase の module の読み込みを30秒まで待つ。同じ ID でログイン済みなら何もしない。記録モードでは何もしない */
+function signInSyncAfterGate(id, password) {
+  if (typeof window === "undefined" || READ_ONLY) return;
+  let tries = 0;
+  const attempt = () => {
+    const fb = window.FB;
+    if (!fb || typeof fb.signIn !== "function") { if (++tries < 60) setTimeout(attempt, 500); return; }
+    if (fb.loginMethod !== "password") return;
+    if (fb.authenticated && String(fb.userEmail || "").toLowerCase().split("@")[0] === id) return;
+    Promise.resolve(fb.signIn(id, password)).catch(error => {
+      const message = signInErrorMessage(error);
+      if (message) window.reportSyncError(`同期にログインできませんでした。${message}`);
+    });
+  };
+  attempt();
+}
+
+/* 背景の写真（copy.json の background.image＝暗号化した画像の1枚）。ログインして中身を開いてから敷く。
+   ★CSS・index.html に写真を書かない（解錠前に旅行先が分かる。スキーム §5-2）。
+   ★画像のキャッシュ（28MB を超えると古い順に捨てて URL を無効にする）とは別に持ち、途中で背景が消えないようにする */
+async function applyBackgroundPhoto() {
+  const bg = (COPY && COPY.background) || {};
+  if (!bg.image || typeof document === "undefined" || !document.body) return;
+  let url = "";
+  try {
+    if (manifest && subkeys) {
+      const f = manifest.files && manifest.files[bg.image];
+      if (!f) return;
+      const res = await fetch(`enc/b/${f.n}.bin?h=${f.h}`, { cache: "force-cache" });
+      if (!res.ok) return;
+      const plain = await GC.open(subkeys.kEnc, new Uint8Array(await res.arrayBuffer()), bg.image);
+      url = URL.createObjectURL(new Blob([plain], { type: f.t || "image/jpeg" }));
+    } else url = imageSrc(bg.image);   // テスト・平文の確認（パスを素通し）
+  } catch (e) { return; }
+  if (!url) return;
+  const root = document.documentElement.style;
+  root.setProperty("--bg-photo", `url("${url}")`);
+  if (bg.position) root.setProperty("--bg-photo-position", bg.position);
+  document.body.classList.add("has-bg-photo");
 }
 
 /* 解錠後の初期化。テストもここを通す（本番と同じ入口）。
@@ -4718,6 +4772,7 @@ function start(payload, opts) {
   init();
   watchForImages();
   hydrateImages();
+  applyBackgroundPhoto();
   const gate = $("#gate");
   if (gate) gate.hidden = true;
   document.body.classList.remove("locked");
@@ -4747,12 +4802,14 @@ async function boot() {
   if (remembered) { try { await openContent(remembered); return; } catch (e) { forgetKey(); return; } }
   const form = $("#gate-form");
   if (form) {
+    const account = form.dataset.gate === "account";   // ID とパスワードの入口（index.html）
     form.hidden = false;
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const btn = $("#gate-submit");
+      const btn = $("#gate-submit"), pass = $("#gate-pass"), remember = $("#gate-remember").checked;
       if (btn) btn.disabled = true;
-      await unlockWithPass($("#gate-pass").value, $("#gate-remember").checked);
+      const ok = account ? await unlockWithAccount($("#gate-id").value, pass.value, remember) : await unlockWithPass(pass.value, remember);
+      if (!ok && account && pass) { pass.value = ""; pass.focus(); }   // パスワードを欄に残さない
       if (btn) btn.disabled = false;
     });
   }
@@ -4760,6 +4817,6 @@ async function boot() {
   if (forget) forget.addEventListener("click", forgetKey);
 }
 
-window.Trip = { start, unlockWithPass, forgetKey, hydrateImages,
+window.Trip = { start, unlockWithPass, unlockWithAccount, forgetKey, hydrateImages,
   state: () => ({ started, hasKeys: !!keysJson, cached: imgCache.size }) };
 if (typeof document !== "undefined" && document.getElementById("gate")) boot();
