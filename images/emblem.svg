@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 116">
+  <!-- 旅行テーマの意匠（扉・ファビコン・ヒーローに出る）。
+       ★このファイルは解錠前に読める。コメントにも行き先・地名・日付を書かない。
+       クラス名 .hero-emblem・ファイル名 emblem.svg はテーマ非依存。
+       次の旅行ではこのファイルだけ差し替える -->
+
+  <!-- 外形：縦長の丸い盾。地は濃紺、縁は琥珀 -->
+  <path d="M50 4 C70 4 92 12 92 34 V68 C92 92 70 108 50 112 C30 108 8 92 8 68 V34 C8 12 30 4 50 4 Z"
+        fill="#16294d" stroke="#d4973f" stroke-width="3" stroke-linejoin="round"/>
+
+  <!-- 大きな星（十字の光＋斜めの短い光） -->
+  <g transform="translate(50 42)">
+    <path d="M0 -21 L4.6 -4.6 L21 0 L4.6 4.6 L0 21 L-4.6 4.6 L-21 0 L-4.6 -4.6 Z" fill="#f2c46d"/>
+    <path d="M0 -11 L2.4 -2.4 L11 0 L2.4 2.4 L0 11 L-2.4 2.4 L-11 0 L-2.4 -2.4 Z"
+          fill="#f2c46d" opacity=".7" transform="rotate(45)"/>
+  </g>
+
+  <!-- 小さな星 -->
+  <circle cx="26" cy="27" r="2" fill="#f4f1ea" opacity=".85"/>
+  <circle cx="75" cy="31" r="1.6" fill="#f4f1ea" opacity=".75"/>
+  <circle cx="68" cy="17" r="1.2" fill="#f4f1ea" opacity=".6"/>
+  <circle cx="33" cy="15" r="1.1" fill="#f4f1ea" opacity=".55"/>
+
+  <!-- 波：重なった3本のうねり -->
+  <path d="M13 75 C21 69 29 69 37 75 C45 81 53 81 61 75 C69 69 77 69 87 75"
+        fill="none" stroke="#f4f1ea" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M15 87 C23 81 31 81 39 87 C47 93 55 93 63 87 C71 81 79 81 85 86"
+        fill="none" stroke="#d4973f" stroke-width="3" stroke-linecap="round" opacity=".95"/>
+  <path d="M25 98 C32 93 39 93 46 98 C53 103 60 103 67 98 C71 95 74 94 77 95"
+        fill="none" stroke="#f4f1ea" stroke-width="2.4" stroke-linecap="round" opacity=".6"/>
+</svg>
