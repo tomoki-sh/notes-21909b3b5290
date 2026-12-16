@@ -2151,7 +2151,8 @@ function plannerSkeletonRows() {
   const rows = [];
   (DATA.tripDays || []).forEach((d, i, arr) => {
     const add = (text, id) => { const r = { day: d.key, time: "", text, status: "tentative" }; const ref = refOf(id); if (ref) r.ref = ref; rows.push(r); };
-    if (i === 0) { add(`${nameOf("origin")}を出発`, "origin"); if (P.pickup) add(`${nameOf("pickup")}で合流`, "pickup"); }
+    const meetsAtPickup = P.pickup && (DATA.planner.depart || {}).firstDayFrom !== "origin";   // 初日に迎えの地点へ寄るか
+    if (i === 0) { add(`${nameOf("origin")}を出発`, "origin"); if (meetsAtPickup) add(`${nameOf("pickup")}で合流`, "pickup"); }
     else if (P.lodging) add(`${nameOf("lodging")}を出発`, "lodging");
     if (i === arr.length - 1) { if (P.pickup) add(`${nameOf("pickup")}で送る`, "pickup"); add(`${nameOf("origin")}に到着`, "origin"); }
     else if (P.lodging) add(`${nameOf("lodging")}に到着`, "lodging");
@@ -2312,11 +2313,16 @@ function plannerFollowupsHtml() {
   }).join("");
   return parts ? `<h4 class="pl-h4">追加の質問（必要なときだけ出ます）</h4>${parts}` : "";
 }
+/* 初日の出発の呼び名：迎えの地点から始まる旅行は「迎えの出発」、出発地から一緒に出る旅行は「〇〇の出発」 */
+function plannerFirstDepartLabel() {
+  const M = plannerModel;
+  return M.depart.firstFrom === "pickup" ? "迎えの出発" : `${M.points.origin.short}の出発`;
+}
 function plannerSettingsHtml() {
   const M = plannerModel, s = plannerState.settings;
   const target = s.homeTarget || PLAN.hhmm(M.limits.homeTarget[0]);
   return `<div class="pl-settings">
-    <label class="pl-setting"><span>迎えの出発（出られる最も早い時刻）</span>
+    <label class="pl-setting"><span>${esc(plannerFirstDepartLabel())}（出られる最も早い時刻）</span>
       <input type="time" step="300" name="s.pickupDepart" value="${esc(s.pickupDepart || PLAN.hhmm(M.depart.pickupDefault))}" ${sharedEditAttrs()}></label>
     <p class="pl-qnote">${M.depart.pickupExamples.map((t, i) => `${PLAN.clock(t)}${i === 0 ? "（参考）" : "（遅めの例）"}`).join("・")}。開店を待たないように、候補の側で出発を遅らせることがあります（そのときは候補に書きます）。</p>
     <fieldset class="pl-q"><legend>帰着の目標（計画の上限は${PLAN.clock(M.limits.homeDeadline)}）</legend>
@@ -2330,7 +2336,7 @@ function plannerQuestionsHtml() {
   return `<h3 class="pl-h">質問 <span class="pl-sub">選ぶとすぐ計算し直します（回答は同行者と共有されます）</span></h3>
     ${M.questions.filter(q => !q.advanced).map(plannerQuestionHtml).join("")}
     <div id="pl-followups">${plannerFollowupsHtml()}</div>
-    ${plannerDetails("advanced", "詳細設定（迎えの出発・帰着の目標・天候の想定・追加の候補）",
+    ${plannerDetails("advanced", `詳細設定（${plannerFirstDepartLabel()}・帰着の目標・天候の想定・追加の候補）`,
       plannerSettingsHtml() + M.questions.filter(q => q.advanced).map(plannerQuestionHtml).join(""), "pl-advanced")}
     <div class="pl-reset"><button type="button" class="btn-ghost" data-pl-action="reset" ${sharedEditAttrs()}>回答を初期化</button>
       <span class="pl-sub">回答・追加の回答・設定・選んだ案を消します。予約メモと確認の印は残します。</span></div>`;
@@ -2341,7 +2347,8 @@ function plannerFrameHtml() {
   return `<ul class="pl-frame-list">
     <li><b>日程</b>${esc(days)}</li>
     ${P.lodging ? `<li><b>宿</b><a href="#" data-goto-ref="${esc(P.lodging.ref)}">${esc(P.lodging.name)}</a>（朝夕食付き）</li>` : ""}
-    <li><b>移動</b>車${P.pickup ? `。${esc(P.pickup.short)}で迎えて、帰りも${esc(P.pickup.short)}で送る` : ""}</li>
+    <li><b>移動</b>車${!P.pickup ? "" : M.depart.firstFrom === "pickup" ? `。${esc(P.pickup.short)}で迎えて、帰りも${esc(P.pickup.short)}で送る`
+      : `。行きは${esc(P.origin.short)}から一緒に直接向かい、帰りは${esc(P.pickup.short)}で送る`}</li>
     <li><b>上限</b>${P.lodging ? `初日の宿は${esc(PLAN.clock((plannerResult && plannerResult.settings.lodgingArrival) || M.limits.lodgingArrival[0]))}まで・` : ""}${esc(P.origin.short)}の帰着は${esc(PLAN.clock(M.limits.homeDeadline))}まで（移動の上限＋予備${M.limits.reserve}分で判定）</li>
   </ul>`;
 }
@@ -2456,7 +2463,7 @@ function plannerLinksHtml(p) {
   const M = plannerModel, P = M.points;
   return `<div class="pl-links"><h4 class="pl-h4">日ごとの経路（Googleマップ）</h4>${p.days.map(d => {
     const day = M.dayByKey[d.day], refs = [];
-    if (day.first) { refs.push(P.origin.ref); if (P.pickup) refs.push(P.pickup.ref); } else if (P.lodging) refs.push(P.lodging.ref);
+    if (day.first) { refs.push(P.origin.ref); if (M.depart.firstFrom === "pickup") refs.push(P.pickup.ref); } else if (P.lodging) refs.push(P.lodging.ref);
     d.seq.forEach(v => refs.push(M.fac[v.id].ref));
     if (day.last) { if (P.pickup) refs.push(P.pickup.ref); refs.push(P.origin.ref); } else if (P.lodging) refs.push(P.lodging.ref);
     const pts = refs.map(getPlaceById).filter(Boolean), urls = dirUrlsFor(pts);
@@ -2524,7 +2531,7 @@ function plannerChecksHtml(view, R) {
   }));
   const P = M.points;
   if (P.lodging) items.push(`<li class="pl-check-item"><b>宿</b><span class="pl-sub">予約プランの条件・食事会場・屋上の案内（予約確認メールを優先）</span>${plannerCheckBox("lodging", "宿の案内を確認した")}</li>`);
-  if (P.pickup) items.push(`<li class="pl-check-item"><b>${esc(P.pickup.short)}の乗り降り</b><span class="pl-sub">停車して合流しやすい正確な地点を決める</span>${plannerCheckBox("pickup", "送迎の地点を決めた")}</li>`);
+  if (P.pickup) items.push(`<li class="pl-check-item"><b>${esc(P.pickup.short)}の乗り降り</b><span class="pl-sub">${M.depart.firstFrom === "pickup" ? "停車して合流しやすい正確な地点を決める" : "帰りに同行者を送る、停車しやすい正確な地点を決める"}</span>${plannerCheckBox("pickup", "送迎の地点を決めた")}</li>`);
   items.push(`<li class="pl-check-item"><b>経路</b><span class="pl-sub">旅行日のナビの経路と所要時間（ここの時間は計画用の目安）</span>${plannerCheckBox("route", "ナビで経路を確認した")}</li>`);
   const orphan = Object.keys(plannerState.bookings).filter(id => !(view && view.ids.includes(id)) && M.fac[id]);
   return `<section class="pl-checks"><h3 class="pl-h">確認リスト ${view ? `<span class="pl-sub">（${plannerViewedPlan() === R.chosen ? "選んだ案" : "見ている案"}）</span>` : ""}</h3>

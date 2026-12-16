@@ -92,15 +92,21 @@
 
     const D = P.depart || {};
     const lodgingDeparts = (D.lodging || []).map(o => ({ id: o.id, label: o.label || o.id, at: toMin(o.at) }));
+    /* 初日の始まり（firstFrom）：迎えの地点があれば、ふつうはそこから。depart.firstDayFrom: "origin" なら、
+       同行者も出発地から一緒に乗るので迎えの地点に寄らず、送りの地点としてだけ使う（最終日は今までどおり経由する）。
+       ★設定のキー pickupDepart は「初日に firstFrom を出る時刻」。保存済みの回答と互換のため名前は変えない */
+    const firstFrom = points.pickup && D.firstDayFrom !== "origin" ? "pickup" : "origin";
+    const first = (firstFrom === "origin" && D.origin) || D.pickup || {};
     const depart = {
-      pickupDefault: toMin((D.pickup || {}).default),
-      pickupEarlier: toMin((D.pickup || {}).earlier),
-      pickupExamples: ((D.pickup || {}).examples || []).map(toMin).filter(v => v != null),
+      firstFrom,
+      pickupDefault: toMin(first.default),
+      pickupEarlier: toMin(first.earlier),
+      pickupExamples: (first.examples || []).map(toMin).filter(v => v != null),
       lodging: lodgingDeparts,
       lodgingById: Object.fromEntries(lodgingDeparts.map(o => [o.id, o])),
       lodgingDefault: D.lodgingDefault || (lodgingDeparts[0] || {}).id
     };
-    if (depart.pickupDefault == null) issues.push("depart.pickup.default がありません");
+    if (depart.pickupDefault == null) issues.push("初日の出発時刻（depart.pickup.default か depart.origin.default）がありません");
 
     const sources = {};
     for (const s of P.sources || []) {
@@ -122,6 +128,7 @@
         id: f.id, ref: f.ref, short: f.short || nameOf(f.ref) || f.id, name: nameOf(f.ref) || f.short || f.id,
         role: f.role || "place", lunchRequired: !!f.lunchRequired, outdoor: !!f.outdoor, indoorAlt: !!f.indoorAlt,
         mealGap: Number(f.mealGap) || 0,
+        preferDay: f.preferDay === "first" || f.preferDay === "last" ? f.preferDay : "",   // できればこの日に（順位の決め手に使うだけで、ほかの日の案も残る）
         hours: {
           allDay: !!h.allDay, open: toMin(h.open), close: toMin(h.close),
           lastOrder: toMin(h.lastOrder), lastEntry: toMin(h.lastEntry),
@@ -421,9 +428,9 @@
     return { ok: true, id: f.id, mode: m.id, arrive, start, end, wait: start - arrive, waitKind, edge: e, status: st };
   }
 
-  // 日の始まり：初日は迎えの地点から、2日目以降は宿から
+  // 日の始まり：初日は迎えの地点（または出発地）から、2日目以降は宿から
   function dayStartOf(model, P, day) {
-    if (day.first) return { node: model.points.pickup ? "pickup" : "origin", at: P.s.pickupDepart };
+    if (day.first) return { node: model.depart.firstFrom, at: P.s.pickupDepart };
     const opt = model.depart.lodgingById[P.s.morning] || model.depart.lodging[0];
     return { node: "lodging", at: opt ? opt.at : null };
   }
@@ -482,8 +489,9 @@
     if (!end.ok) { res.ok = false; res.reasons.push(end.code === "missingEdge" ? end : { code: "late", judge: end.judge, limit: end.limit }); }
     else travel += end.travel;
     if (day.first) {
-      const e0 = model.points.pickup ? model.edge("origin", "pickup") : null;
-      if (model.points.pickup && !e0) { res.ok = false; res.reasons.push({ code: "missingEdge", from: "origin", to: "pickup" }); }
+      const viaPickup = model.depart.firstFrom === "pickup";
+      const e0 = viaPickup ? model.edge("origin", "pickup") : null;
+      if (viaPickup && !e0) { res.ok = false; res.reasons.push({ code: "missingEdge", from: "origin", to: "pickup" }); }
       else if (e0) {
         res.originDepart = floor15(res.depart.at - model.limits.dwell - e0.high);
         res.pickupArrive = res.originDepart + e0.high;
@@ -581,6 +589,10 @@
     const days = enumerateDays(model, P);
     // 回答で外した施設を含む日の案を先に落とす（組み合わせの数を減らす）
     const perDay = days.map(d => d.options.filter(o => o.ids.every(id => !P.excluded.has(id))));
+    return { days, combos: combine(model, P, perDay) };
+  }
+  // 日ごとの案を組み合わせ、日をまたぐ条件（必須・1店まで・同じ施設を2日に入れない・持ち帰りは片方だけ）を満たすものを返す
+  function combine(model, P, perDay) {
     const combos = [];
     const pickCount = (ids, set) => ids.reduce((n, id) => n + (set.has(id) ? 1 : 0), 0);
     function rec(i, chosen, used) {
@@ -602,7 +614,28 @@
       }
     }
     rec(0, [], new Set());
-    return { days, combos };
+    return combos;
+  }
+  /* 選んだ案の記録（署名）を、その並びのまま組み直す。条件を満たさなければ null。
+     ★列挙は「同じ顔ぶれなら終わりの早い並び」だけを残す。昼食を遅めにするなど本人が並びを決めた案は列挙に出ないので、
+       ここで生かさないと「選んだ案は作れません」になり、古い案を反映するボタンが出てしまう */
+  function planFromSignature(model, P, sig) {
+    const parts = String(sig || "").split("|").map(x => x.match(/^(\d{4}-\d{2}-\d{2}):(.*)$/));
+    if (parts.length !== model.days.length || parts.some((m, i) => !m || m[1] !== model.days[i].key)) return null;
+    const needLunch = model.facilities.some(f => f.role === "lunch");
+    const perDay = parts.map((part, i) => {
+      const day = model.days[i];
+      const seq = part[2] ? part[2].split(">").map(v => { const k = v.lastIndexOf("."); return { id: v.slice(0, k), mode: v.slice(k + 1) }; }) : [];
+      const ids = seq.map(v => v.id), b = id => P.bookings[id];
+      if (new Set(ids).size !== ids.length || seq.length > MAX_VISITS) return [];
+      if (seq.some(v => !model.fac[v.id] || P.excluded.has(v.id) || (b(v.id) && b(v.id).day !== day.key) ||
+        !modesFor(model, P, model.fac[v.id]).some(m => m && m.id === v.mode))) return [];
+      if (needLunch && ids.filter(id => model.fac[id].role === "lunch").length !== 1) return [];
+      const sched = scheduleSeq(model, P, day, seq);
+      return sched.ok ? [{ day: day.key, seq, sched, endJudge: sched.end.judge, sig: sigOf(seq), ids }] : [];
+    });
+    const combo = combine(model, P, perDay)[0];
+    return combo ? scorePlan(model, P, combo) : null;
   }
 
   function lunchPlacement(model, plan) {
@@ -639,15 +672,19 @@
       home: last.kind === "home" ? last : null,
       slack: last.slack, smallSlack: last.kind === "home" && last.slack <= SMALL_SLACK,
       overTarget: last.kind === "home" && last.homePlan > P.s.homeTarget,
-      visitCount: days.reduce((n, d) => n + d.seq.length, 0)
+      visitCount: days.reduce((n, d) => n + d.seq.length, 0),
+      dayMiss: days.reduce((n, d) => n + d.seq.filter(v => {
+        const want = model.fac[v.id].preferDay, day = model.dayByKey[d.day];
+        return (want === "first" && !day.first) || (want === "last" && !day.last);
+      }).length, 0)
     });
     plan.lodgingArrSum = lodging.reduce((n, l) => n + l.arrHigh, 0);
     return plan;
   }
-  // 順位（上から比べる）：質問1〜3の充足 → 追加の希望の数 → 短縮が少ない → 帰りの余裕 → 宿に早く着く → 総移動 → 並び
+  // 順位（上から比べる）：質問1〜3の充足 → 追加の希望の数 → 短縮が少ない → 「できればこの日に」を守る → 帰りの余裕 → 宿に早く着く → 総移動 → 並び
   function compare(a, b) {
     return (b.mainFull - a.mainFull) || (b.mainPartial - a.mainPartial) || (b.wants.length - a.wants.length) ||
-      (a.shortened.length - b.shortened.length) || (b.slack - a.slack) || (a.lodgingArrSum - b.lodgingArrSum) ||
+      (a.shortened.length - b.shortened.length) || (a.dayMiss - b.dayMiss) || (b.slack - a.slack) || (a.lodgingArrSum - b.lodgingArrSum) ||
       (a.travel - b.travel) || (a.signature < b.signature ? -1 : a.signature > b.signature ? 1 : 0);
   }
   function core(model, prefs) {
@@ -765,7 +802,7 @@
       }
     }
     if (model.depart.pickupEarlier != null && P.s.pickupDepart > model.depart.pickupEarlier) {
-      trials.push({ kind: "pickupDepart", setting: "pickupDepart", value: hhmm(model.depart.pickupEarlier), label: `迎えの出発を${clock(model.depart.pickupEarlier)}に早める`, prefs: set({ pickupDepart: hhmm(model.depart.pickupEarlier) }) });
+      trials.push({ kind: "pickupDepart", setting: "pickupDepart", value: hhmm(model.depart.pickupEarlier), label: `${model.depart.firstFrom === "pickup" ? "迎えの出発" : "初日の出発"}を${clock(model.depart.pickupEarlier)}に早める`, prefs: set({ pickupDepart: hhmm(model.depart.pickupEarlier) }) });
     }
     for (const q of model.questions) {
       if (q.kind !== "pick") continue;
@@ -925,7 +962,7 @@
     const alternatives = {};
     unmet.forEach(u => { if (u.alternative && !alternatives[u.alternative]) alternatives[u.alternative] = ranked.find(p => p.signature === u.alternative) || null; });
     const chosenSig = prefs.chosen || "";
-    const chosen = chosenSig ? (ranked.find(p => p.signature === chosenSig) || null) : null;
+    const chosen = chosenSig ? (ranked.find(p => p.signature === chosenSig) || planFromSignature(model, P, chosenSig)) : null;
     const provisional = P.unanswered.length > 0;
     const conditionCount = best ? best.conditions.length : 0;
     const status = !best ? "none" : provisional ? "provisional" : conditionCount ? "conditional" : "ok";
@@ -987,13 +1024,13 @@
     for (const d of plan.days) {
       const day = model.dayByKey[d.day], s = d.sched;
       if (!day.first) (model.lodgingRows.morning || []).forEach(x => row(d.day, toMin(x.time), null, x.text));
-      if (day.first && pts.pickup && s.originDepart != null) {
+      if (day.first && model.depart.firstFrom === "pickup" && s.originDepart != null) {
         const e0 = model.edge("origin", "pickup");
         row(d.day, s.originDepart, null, `${pts.origin.short}を出発`, pts.origin.ref);
         row(d.day, s.originDepart, s.pickupArrive, `${pts.pickup.short}へ移動（${rangeText(e0)}）`);
         row(d.day, s.depart.at - L.dwell, s.depart.at, `${pts.pickup.short}で同行者と合流（乗り降り${L.dwell}分${s.depart.postponed ? "・開店に合わせて出発を遅らせた" : ""}）`, pts.pickup.ref);
       } else if (day.first) {
-        row(d.day, s.depart.at, null, `${pts.origin.short}を出発`, pts.origin.ref);
+        row(d.day, s.depart.at, null, `${pts.origin.short}を出発${pts.pickup ? "（同行者と一緒に）" : ""}`, pts.origin.ref);
       } else if (pts.lodging) {
         const opt = model.depart.lodgingById[P.s.morning];
         row(d.day, s.depart.at, null, `${pts.lodging.short}を出発（朝：${opt ? opt.label : ""}${s.depart.postponed ? "・開店に合わせて遅らせた" : ""}）`, pts.lodging.ref);
