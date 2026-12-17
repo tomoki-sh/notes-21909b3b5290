@@ -19,7 +19,7 @@
        「新しい index.html ＋ 古い app.js」の組み合わせが起き、
        タブは増えているのに中身が空、という状態になる。
        ★公開準備コマンドが全ローカルJS/CSSの内容から自動更新する。手で数字を変更しない。 -->
-  <link rel="stylesheet" href="style.css?v=e86eaa190b6a">
+  <link rel="stylesheet" href="style.css?v=a7ee2de27bc0">
 </head>
 <body class="locked">
   <!-- 入口。ここから下の中身は enc/ の暗号文で、ログインするまで復号されない。
@@ -265,9 +265,9 @@
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js" defer=""></script>
   <!-- 同期モード：読み取り専用を外す（app.js より前。記録モードに戻すときに消す。追補N-4b） -->
   <script>window.ITINERARY_READ_ONLY = false;</script>
-  <script src="crypto.js?v=e86eaa190b6a" defer=""></script>
-  <script src="planner.js?v=e86eaa190b6a" defer=""></script>
-  <script src="app.js?v=e86eaa190b6a" defer=""></script>
+  <script src="crypto.js?v=a7ee2de27bc0" defer=""></script>
+  <script src="planner.js?v=a7ee2de27bc0" defer=""></script>
+  <script src="app.js?v=a7ee2de27bc0" defer=""></script>
 
   <!-- 同期モード：Firebase（ログインした人だけが共有データを読み書きする）で同行者と共有する。旅行が終わって記録モードにするときは、
        この module と上の「読み取り専用を外す」1行を消す（追補N-4b）。

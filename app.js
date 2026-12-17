@@ -1256,8 +1256,19 @@ let schedDayView = "all";
 /* 編集モード。null = 編集していない（＝編集セクションを描かない）。
    ★「隠す」ではなく「描かない」。display:none にしても SortableJS は生きたままで、
      スマホのスクロール中の誤タップで予定が入れ替わる事故が実際に起きていた。
-     端末ごとの状態なので保存しない（追補H-9）。 */
+     端末ごとの状態なので保存しない（追補H-9）。
+   ★開いたときの入口（各日の「編集」か「全体を編集」か）を覚えるだけで、日付のボタンを押しても変わらない。
+     どの日を見ているか・新しい行をどの日に入れるかは schedDayView で決める（下の schedAddDay()）。 */
 let schedEditing = null;
+
+/* 新しい行が入る日。★日付のボタン（#sched-day-tabs の 全体／各日）で選んでいる日だけが決める。
+   全体を選んでいるとき・編集していないとき（カードや特集の「＋ スケジュールに追加」）は初日。
+   ⊕・「＋ 空の行」・ドラッグ・地図のピンの「＋ スケジュールに追加」は、すべてここを通す（0-1）。
+   ★以前はピンの追加だけが schedEditing で日を決めていたため、「全体を編集」で開いてから
+     2日目のボタンを押しても、ピンから足すと初日の末尾に入っていた（実際に起きた）。 */
+function schedAddDay() {
+  return schedEditing && schedDayView !== "all" ? normalizeDay(schedDayView) : FIRST_DAY;
+}
 
 /* 編集モードで地図を開いているか。★既定は閉じている。
    スマホでは編集画面がごちゃつくと予定そのものが読めなくなるので、
@@ -1477,10 +1488,10 @@ function setupSchedLayout() {
 }
 
 // 候補名から予定行を作る。地点カードに一致すれば ref を付け、確定状態を引き継ぐ。
-// day は「いま見ているサブタブの日」。全体タブから足したときは初日に入る。
+// day を省くと schedAddDay()（日付のボタンで選んでいる日。全体なら初日）に入る。
 function schedItemFromName(name, day) {
   const ref = placeIdByName(name) || undefined;
-  return { day: normalizeDay(day || (schedDayView === "all" ? FIRST_DAY : schedDayView)),
+  return { day: normalizeDay(day || schedAddDay()),
            time: "", text: name, status: ref ? getStatus(ref) : "tentative", ref };
 }
 // スケジュールの地点項目（ref）の並び順を、マップのルートに反映する（片方向連動）
@@ -1593,7 +1604,7 @@ function renderSchedEditorSection() {
   host.innerHTML = `
     <div data-shared-edit class="sched-editor is-editing${schedMapOpen ? " with-map" : ""}">
       <div class="sched-edit-head">
-        <h3 class="sched-subhead">編集中${schedEditing === "all" ? "（全体）" : `（${esc(dayLabel(schedEditing))}）`}</h3>
+        <h3 class="sched-subhead" id="sched-edit-title">${esc(schedEditTitle())}</h3>
         <button class="btn-primary sched-done">編集を終える</button>
       </div>
       <p class="sched-hint muted">変更は<strong>入力した時点でこの端末に保存</strong>され、接続中は同行者にも反映されます（保存ボタンはありません）。「編集を終える」で読みやすい表示に戻ります。</p>
@@ -1708,8 +1719,7 @@ function setupSchedMapToggle() {
 /* 編集セクションのツールバー。★日別タブを開いているときはその日だけに効く（追補K-4） */
 function wireSchedToolbar() {
   $("#sched-add-row").addEventListener("click", () => {
-    const day = schedDayView === "all" ? FIRST_DAY : schedDayView;
-    insertSchedItem({ day, time: "", text: "", status: "tentative" });
+    insertSchedItem({ day: schedAddDay(), time: "", text: "", status: "tentative" });
   });
   $("#sched-reset").addEventListener("click", () => {
     if (schedDayView === "all") {
@@ -1797,7 +1807,13 @@ function renderSchedDayTabs() {
     renderSchedDayTabs();
     renderScheduleEditor();
   }));
+  // 見出しも選んでいる日に合わせる（開いたときの入口のままだと、追加先の日と食い違って見える）
+  const title = $("#sched-edit-title");
+  if (title) title.textContent = schedEditTitle();
   updateSchedDayCounts();
+}
+function schedEditTitle() {
+  return `編集中${schedDayView === "all" ? "（全体）" : `（${dayLabel(schedDayView)}）`}`;
 }
 function updateSchedDayCounts() {
   $$("#sched-day-tabs .chip-n").forEach(el => {
@@ -1888,8 +1904,8 @@ function schedDropSlot(beforeNode) {
   const kids = list ? Array.prototype.slice.call(list.children) : [];
   const found = beforeNode ? kids.indexOf(beforeNode) : -1;
   const pos = found >= 0 ? found : kids.length;   // 見つからなければ末尾に落ちたとみなす
-  // 落とした位置より上にある日付見出しが、その行の所属日になる
-  let day = schedDayView === "all" ? FIRST_DAY : schedDayView;
+  // 日別表示ならその日。全体表示では、落とした位置より上にある日付見出しが所属日になる
+  let day = schedAddDay();
   if (schedDayView === "all") {
     for (let k = pos - 1; k >= 0; k--) {
       if (kids[k].classList.contains("sched-day-head")) { day = normalizeDay(kids[k].dataset.day); break; }
@@ -3826,10 +3842,14 @@ function renderRouteEditor() {
 function addPlaceToSchedule(id) {
   if (!requireSharedEditing()) return;
   const p = getPlaceById(id); if (!p) return;
-  // 編集中ならその日、そうでなければ初日の末尾へ。どこに入るかを先に伝える
-  const day = (schedEditing && schedEditing !== "all") ? schedEditing : FIRST_DAY;
+  // 編集中は日付のボタンで選んでいる日、全体・編集していないときは初日の末尾へ（schedAddDay()）。
+  // どこに入るかを先に伝える。全体を表示中は、別の日へ入れる方法も添える
+  const day = schedAddDay();
+  const tip = schedEditing && schedDayView === "all" && TRIP_DAYS.length > 1
+    ? "\n（全体を表示中は初日に入ります。ほかの日に入れるときは、先に上の日付のボタンでその日を選んでください）"
+    : "";
   if (!window.confirm(`「${p.name}」をスケジュールに追加します。\n`
-    + `${dayLabel(day)}の末尾に、時刻なしで入ります。\n\n同行者の画面にも反映されます。`)) return;
+    + `${dayLabel(day)}の末尾に、時刻なしで入ります。${tip}\n\n同行者の画面にも反映されます。`)) return;
   insertSchedItem(schedItemFromName(p.name, day));
   renderMasterPlan();   // insertSchedItem は編集セクションしか描き直さない
 }
